@@ -42,7 +42,7 @@ void verifySGEMM(const std::vector<float>& A, const std::vector<float>& B,
 
 
 int main(){
-    const int M = 1024 , K = 1024 , N = 1024;
+    const int M = 2048 , K = 2048 , N = 2048;
     size_t bytes_a = M * K * sizeof(float);
     size_t bytes_b = K * N * sizeof(float);
     size_t bytes_c = M * N * sizeof(float);
