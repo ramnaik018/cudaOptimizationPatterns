@@ -5,23 +5,26 @@
 
 #define BLOCK_SIZE 256
 
-__global__ void reduce1(const int* __restrict__ in, int* __restrict__ out, int n) {
-    int localIdx = threadIdx.x;
-    int globalIdx = blockDim.x*blockIdx.x + localIdx;
-
-    // define shared mem, populate it, then reduce to sin[0] and at the end , add that "out"
+__global__ void reduce2(const int* __restrict__ in, int* __restrict__ out, int n) {
+    int localIdx = threadIdx.x ;
+    int globalIdx = blockIdx.x*blockDim.x + localIdx;
 
     __shared__ int s_in[BLOCK_SIZE];
-    s_in[localIdx] = (globalIdx<n)?in[globalIdx]:0;
 
+    s_in[localIdx] = (globalIdx<n)?in[globalIdx]:0;
     __syncthreads();
 
     for(int stride=1;stride<blockDim.x;stride*=2){
-        if((localIdx%(stride*2))==0) s_in[localIdx]+=s_in[localIdx+stride];
+        // here we wont have a if condition to check if the jump happened to the correct
+        // index to grab the strideed element to add , instead we make use of contigeous elements 
+        // and project/translate them on the their original place to do work
+
+        int index = 2*stride*localIdx;// index is the place for current thread to calculate the sum
+        if(index<blockDim.x) s_in[index] += s_in[index+stride];
         __syncthreads();
     }
 
-    if(localIdx==0) atomicAdd(out,s_in[0]);
+    if(localIdx==0) atomicAdd(out, s_in[0]);
 }
 
 int main() {
@@ -44,7 +47,7 @@ int main() {
 
     // Warmup & Verification
     cudaMemset(d_out, 0, sizeof(int));
-    reduce1<<<grid, BLOCK_SIZE>>>(d_in, d_out, N);
+    reduce2<<<grid, BLOCK_SIZE>>>(d_in, d_out, N);
     cudaDeviceSynchronize();
 
     int h_out = 0;
@@ -62,7 +65,7 @@ int main() {
         float ms = 0.0f;
         cudaMemset(d_out, 0, sizeof(int));
         cudaEventRecord(start);
-        reduce1<<<grid, BLOCK_SIZE>>>(d_in, d_out, N);
+        reduce2<<<grid, BLOCK_SIZE>>>(d_in, d_out, N);
         cudaEventRecord(stop);
         cudaEventSynchronize(stop);
         cudaEventElapsedTime(&ms, start, stop);
@@ -75,7 +78,7 @@ int main() {
     double gops = ((double)(N - 1) * 1e-9) / seconds;
 
     std::cout << std::fixed << std::setprecision(4)
-              << "reduce1 (shared Interleaved tree)\n"
+              << "reduce2 (shared Interleaved tree - contigeous)\n"
               << "  Status    : " << (ok ? "ok" : "WRONG")
               << " (got " << h_out << ", expected " << expected << ")\n"
               << "  Avg Time  : " << avg_ms << " ms\n"
